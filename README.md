@@ -11,7 +11,7 @@ Node 22 + React 18 TypeScript monorepo for **Kashvi Apparel Retail, Indore** (Mo
   - `prisma/schema.prisma` & `prisma/seed.ts` — PostgreSQL schema & Kashvi Apparel Retail seed data
   - `test/` — Vitest + Supertest API & multi-tenant isolation tests
 - `apps/web` — React 18 + TypeScript + Vite + Tailwind CSS dashboard (`http://localhost:5173`)
-- `docs/` — Week 1 client clarification list and Module 1 + Module 5 design document
+- `docs/` — Week 1 client clarification list, team roles & module split, decision log, and Module 1 + Module 5 design document
 - `docker-compose.yml` — Local PostgreSQL 16 and Redis 7 services
 - `.github/workflows/ci.yml` — Automated Prisma validation, typecheck, build, and test pipeline
 
