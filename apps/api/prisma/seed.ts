@@ -1,5 +1,10 @@
 import { LocationType, PrismaClient, SiteType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import '../src/config.js';
+
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = 'postgresql://stockroom:stockroom@localhost:5432/stockroom?schema=public';
+}
 
 const prisma = new PrismaClient();
 
