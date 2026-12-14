@@ -6,6 +6,7 @@ import { env } from './config.js';
 import { getHealthReport } from './health.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { dataLoadRouter } from './modules/data-load/dataLoad.routes.js';
 import { organisationRouter } from './modules/organisation/routes/index.js';
 
 export function createApp() {
@@ -44,6 +45,7 @@ export function createApp() {
   apiRouter.get('/health', handleHealth);
   apiRouter.use('/auth', authRouter);
   apiRouter.use('/', organisationRouter);
+  apiRouter.use('/', dataLoadRouter);
 
   app.use('/api/v1', apiRouter);
   app.use('/api', apiRouter);

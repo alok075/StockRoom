@@ -5,6 +5,7 @@ import { LoadingSpinner } from './components/ui/LoadingSpinner';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { DashboardPage } from './pages/DashboardPage';
+import { DataLoadPage } from './pages/dataLoad/DataLoadPage';
 import { LoginPage } from './pages/LoginPage';
 import { CompaniesPage } from './pages/organisation/CompaniesPage';
 import { EmployeesPage } from './pages/organisation/EmployeesPage';
@@ -67,6 +68,7 @@ export function App() {
               }
             >
               <Route index element={<DashboardPage />} />
+              <Route path="data-load" element={<DataLoadPage />} />
               <Route path="organisation/companies" element={<CompaniesPage />} />
               <Route path="organisation/sites" element={<SitesPage />} />
               <Route path="organisation/locations" element={<LocationsPage />} />

@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Building2,
   ClipboardList,
+  FileSpreadsheet,
   History,
   LayoutDashboard,
   LogOut,
@@ -54,6 +55,10 @@ export function AppLayout() {
     { to: '/transfers/pending-dispatch', label: 'Pending Dispatch', icon: <Send className="h-4 w-4" /> },
     { to: '/transfers/incoming', label: 'Incoming Transfers', icon: <PackageCheck className="h-4 w-4" /> },
     { to: '/transfers/history', label: 'Transfer History', icon: <History className="h-4 w-4" /> },
+  ];
+
+  const dataLinks: NavItem[] = [
+    { to: '/data-load', label: 'Stock Data Load', icon: <FileSpreadsheet className="h-4 w-4" /> },
   ];
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -127,6 +132,25 @@ export function AppLayout() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                onClick={() => setSidebarOpen(false)}
+                className={linkClass}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Data & Ledger
+          </div>
+          <div className="space-y-0.5">
+            {dataLinks.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
                 onClick={() => setSidebarOpen(false)}
                 className={linkClass}
               >
