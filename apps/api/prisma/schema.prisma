@@ -1,0 +1,417 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SiteType {
+  STORE
+  OUTLET
+  GODOWN
+}
+
+enum LocationType {
+  MAIN_STORAGE
+  DISPLAY_AREA
+  BACKROOM
+  DAMAGED_STOCK
+  TAILORING_AREA
+  OTHER
+}
+
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+  CANCELLED
+}
+
+enum TransferMode {
+  LOOSE
+  SET
+}
+
+enum StockMovementType {
+  OPENING_STOCK
+  PO_RECEIPT
+  TRANSFER_DISPATCH_OUT
+  TRANSFER_RECEIVE_IN
+  TRANSFER_SHORTFALL_RESOLUTION
+  HOLD_PLACED
+  HOLD_RELEASED
+  COUNT_ADJUSTMENT
+  DAILY_SALE
+}
+
+// ==========================================
+// MODULE 1: ORGANISATION
+// ==========================================
+
+model Company {
+  id         String       @id @default(uuid()) @db.Uuid
+  code       String       @unique @db.VarChar(32)
+  name       String       @db.VarChar(200)
+  gstin      String?      @db.VarChar(20)
+  address    String?      @db.Text
+  city       String?      @db.VarChar(100)
+  state      String?      @db.VarChar(100)
+  postalCode String?      @db.VarChar(20)
+  phone      String?      @db.VarChar(30)
+  email      String?      @db.VarChar(150)
+  status     RecordStatus @default(ACTIVE)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  sites           Site[]
+  locations       Location[]
+  roles           Role[]
+  employees       Employee[]
+  employeeSites   EmployeeSite[]
+  products        Product[]
+  productVariants ProductVariant[]
+  stockBalances   StockBalance[]
+  stockMovements  StockMovement[]
+  transfers       Transfer[]
+  transferItems   TransferItem[]
+
+  @@index([status])
+}
+
+model Site {
+  id        String       @id @default(uuid()) @db.Uuid
+  companyId String       @db.Uuid
+  code      String       @db.VarChar(32)
+  name      String       @db.VarChar(150)
+  type      SiteType
+  address   String?      @db.Text
+  phone     String?      @db.VarChar(30)
+  email     String?      @db.VarChar(150)
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  locations         Location[]
+  employeeSites     EmployeeSite[]
+  stockBalances     StockBalance[]
+  stockMovements    StockMovement[]
+  outgoingTransfers Transfer[]      @relation("TransferSourceSite")
+  incomingTransfers Transfer[]      @relation("TransferDestinationSite")
+
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([companyId, type])
+}
+
+model Location {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @db.Uuid
+  siteId      String       @db.Uuid
+  code        String       @db.VarChar(32)
+  name        String       @db.VarChar(150)
+  type        LocationType @default(MAIN_STORAGE)
+  description String?      @db.Text
+  status      RecordStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  company             Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site                Site            @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  stockBalances       StockBalance[]
+  stockMovements      StockMovement[]
+  sourceTransferItems TransferItem[]  @relation("TransferItemSourceLocation")
+  destTransferItems   TransferItem[]  @relation("TransferItemDestLocation")
+
+  @@unique([siteId, code])
+  @@index([companyId, siteId, status])
+}
+
+model Role {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String?      @db.Uuid
+  code        String       @db.VarChar(64)
+  name        String       @db.VarChar(100)
+  description String?      @db.Text
+  isSystem    Boolean      @default(false)
+  status      RecordStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  company         Company?         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rolePermissions RolePermission[]
+  employees       Employee[]
+
+  @@unique([companyId, code])
+  @@index([status])
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  module      String   @db.VarChar(50)
+  description String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @db.Uuid
+  permissionId String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model Employee {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @db.Uuid
+  employeeCode String       @db.VarChar(50)
+  fullName     String       @db.VarChar(150)
+  email        String       @unique @db.VarChar(150)
+  phone        String       @db.VarChar(30)
+  passwordHash String       @db.VarChar(255)
+  roleId       String       @db.Uuid
+  status       RecordStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  company             Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role                Role            @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  employeeSites       EmployeeSite[]
+  stockMovements      StockMovement[]
+  createdTransfers    Transfer[]      @relation("TransferCreatedBy")
+  dispatchedTransfers Transfer[]      @relation("TransferDispatchedBy")
+  receivedTransfers   Transfer[]      @relation("TransferReceivedBy")
+  cancelledTransfers  Transfer[]      @relation("TransferCancelledBy")
+  shortfallClosed     Transfer[]      @relation("TransferShortfallClosedBy")
+
+  @@unique([companyId, employeeCode])
+  @@index([companyId, status])
+  @@index([companyId, roleId])
+}
+
+model EmployeeSite {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  employeeId String   @db.Uuid
+  siteId     String   @db.Uuid
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  site     Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, siteId])
+  @@index([companyId, siteId])
+}
+
+// ==========================================
+// SHARED CORE CONTRACTS (ITEM MASTER & STOCK LEDGER)
+// ==========================================
+
+model Product {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @db.Uuid
+  styleCode    String       @db.VarChar(64)
+  name         String       @db.VarChar(200)
+  category     String?      @db.VarChar(100)
+  fabric       String?      @db.VarChar(100)
+  season       String?      @db.VarChar(64)
+  supplierName String?      @db.VarChar(150)
+  status       RecordStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  variants ProductVariant[]
+
+  @@unique([companyId, styleCode])
+  @@index([companyId, name])
+}
+
+model ProductVariant {
+  id        String       @id @default(uuid()) @db.Uuid
+  companyId String       @db.Uuid
+  productId String       @db.Uuid
+  skuCode   String       @db.VarChar(100)
+  colour    String       @db.VarChar(80)
+  size      String       @db.VarChar(32)
+  mrp       Decimal      @db.Decimal(12, 2)
+  barcode   String?      @db.VarChar(100)
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  stockBalances  StockBalance[]
+  stockMovements StockMovement[]
+  transferItems  TransferItem[]
+
+  @@unique([companyId, skuCode])
+  @@unique([companyId, productId, colour, size])
+  @@index([companyId, productId])
+}
+
+model StockBalance {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  siteId           String    @db.Uuid
+  locationId       String?   @db.Uuid
+  variantId        String    @db.Uuid
+  onHandQty        Int       @default(0)
+  inTransitQty     Int       @default(0)
+  customerHoldQty  Int       @default(0)
+  tailorHoldQty    Int       @default(0)
+  firstReceiptDate DateTime?
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site     Site           @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  location Location?      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant  ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, siteId, locationId, variantId])
+  @@index([companyId, siteId, variantId])
+  @@index([companyId, variantId])
+}
+
+model StockMovement {
+  id             String            @id @default(uuid()) @db.Uuid
+  companyId      String            @db.Uuid
+  siteId         String            @db.Uuid
+  locationId     String?           @db.Uuid
+  variantId      String            @db.Uuid
+  movementType   StockMovementType
+  quantityDelta  Int
+  inTransitDelta Int               @default(0)
+  balanceAfter   Int
+  reason         String?           @db.VarChar(255)
+  notes          String?           @db.Text
+  referenceType  String            @db.VarChar(50)
+  referenceId    String            @db.Uuid
+  transferId     String?           @db.Uuid
+  actorId        String            @db.Uuid
+  occurredAt     DateTime          @default(now())
+  createdAt      DateTime          @default(now())
+
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site     Site           @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  location Location?      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant  ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  transfer Transfer?      @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  actor    Employee       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, siteId, variantId, occurredAt])
+  @@index([companyId, referenceType, referenceId])
+  @@index([transferId])
+}
+
+// ==========================================
+// MODULE 5: TRANSFERS
+// ==========================================
+
+model Transfer {
+  id                    String         @id @default(uuid()) @db.Uuid
+  companyId             String         @db.Uuid
+  transferNumber        String         @db.VarChar(50)
+  dispatchReference     String?        @db.VarChar(50)
+  sourceSiteId          String         @db.Uuid
+  destinationSiteId     String         @db.Uuid
+  transferDate          DateTime       @default(now())
+  vehicleNumber         String?        @db.VarChar(50)
+  transferMode          TransferMode   @default(LOOSE)
+  status                TransferStatus @default(DRAFT)
+  notes                 String?        @db.Text
+  checkedByName         String?        @db.VarChar(150)
+  hasShortfall          Boolean        @default(false)
+  shortfallRequiresNote Boolean        @default(false)
+  shortfallNote         String?        @db.Text
+  shortfallClosedAt     DateTime?
+  shortfallClosedById   String?        @db.Uuid
+  createdById           String         @db.Uuid
+  dispatchedById        String?        @db.Uuid
+  dispatchedAt          DateTime?
+  receivedById          String?        @db.Uuid
+  receivedAt            DateTime?
+  cancelledById         String?        @db.Uuid
+  cancelledAt           DateTime?
+  cancellationReason    String?        @db.Text
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sourceSite        Site            @relation("TransferSourceSite", fields: [sourceSiteId], references: [id], onDelete: Restrict)
+  destinationSite   Site            @relation("TransferDestinationSite", fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  createdBy         Employee        @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  dispatchedBy      Employee?       @relation("TransferDispatchedBy", fields: [dispatchedById], references: [id], onDelete: Restrict)
+  receivedBy        Employee?       @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  cancelledBy       Employee?       @relation("TransferCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  shortfallClosedBy Employee?       @relation("TransferShortfallClosedBy", fields: [shortfallClosedById], references: [id], onDelete: Restrict)
+  items             TransferItem[]
+  stockMovements    StockMovement[]
+
+  @@unique([companyId, transferNumber])
+  @@unique([companyId, dispatchReference])
+  @@index([companyId, status, transferDate])
+  @@index([companyId, sourceSiteId, status])
+  @@index([companyId, destinationSiteId, status])
+}
+
+model TransferItem {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  transferId            String   @db.Uuid
+  variantId             String   @db.Uuid
+  sourceLocationId      String?  @db.Uuid
+  destinationLocationId String?  @db.Uuid
+  styleCode             String   @db.VarChar(64)
+  itemName              String   @db.VarChar(200)
+  variantLabel          String   @db.VarChar(120)
+  colour                String   @db.VarChar(80)
+  size                  String   @db.VarChar(32)
+  isSet                 Boolean  @default(false)
+  setRatioLabel         String?  @db.VarChar(50)
+  requestedQty          Int
+  dispatchedQty         Int      @default(0)
+  receivedQty           Int      @default(0)
+  shortfallQty          Int      @default(0)
+  shortfallReason       String?  @db.Text
+  notes                 String?  @db.Text
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company             Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  transfer            Transfer       @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  variant             ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  sourceLocation      Location?      @relation("TransferItemSourceLocation", fields: [sourceLocationId], references: [id], onDelete: Restrict)
+  destinationLocation Location?      @relation("TransferItemDestLocation", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, variantId, sourceLocationId])
+  @@index([companyId, transferId])
+  @@index([companyId, variantId])
+}

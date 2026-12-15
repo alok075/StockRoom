@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'task/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    name: Build, Typecheck & Tests (including Multi-Tenant Isolation)
+    runs-on: ubuntu-latest
+
+    env:
+      DATABASE_URL: postgresql://stockroom:stockroom@localhost:5432/stockroom?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-jwt-secret-key-min-16-chars
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate & Generate Prisma Client
+        run: |
+          npm run prisma:validate
+          npm run prisma:generate
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Build API and Web apps
+        run: npm run build
+
+      - name: Run automated API & tenant isolation tests
+        run: npm test

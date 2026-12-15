@@ -1,94 +1,103 @@
-import { useEffect, useState } from 'react';
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from './components/layout/AppLayout';
+import { LoadingSpinner } from './components/ui/LoadingSpinner';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
+import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
+import { CompaniesPage } from './pages/organisation/CompaniesPage';
+import { EmployeesPage } from './pages/organisation/EmployeesPage';
+import { LocationsPage } from './pages/organisation/LocationsPage';
+import { RolesPage } from './pages/organisation/RolesPage';
+import { SitesPage } from './pages/organisation/SitesPage';
+import { TransferPlaceholderPage } from './pages/transfers/TransferPlaceholderPage';
 
-interface ApiHealth {
-  status: string;
-  service: string;
-  nodeVersion: string;
-  timestamp: string;
-  dependencies: {
-    postgres: 'connected' | 'unavailable';
-    redis: 'connected' | 'unavailable';
-  };
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <LoadingSpinner label="Verifying session..." />
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <LoadingSpinner label="Loading..." />
+      </div>
+    );
+  }
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
 }
 
 export function App() {
-  const [health, setHealth] = useState<ApiHealth | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    fetch('/api/health')
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        return res.json() as Promise<ApiHealth>;
-      })
-      .then((data) => {
-        if (active) {
-          setHealth(data);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to reach API');
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
   return (
-    <main className="page">
-      <section className="card">
-        <span className="badge">React 18 + Node 22 TypeScript</span>
-        <h1>StockRoom</h1>
-        <p className="subtitle">
-          Local development skeleton is up and running.
-        </p>
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                <PublicOnlyRoute>
+                  <LoginPage />
+                </PublicOnlyRoute>
+              }
+            />
 
-        <div className="status-box">
-          <div className="status-row">
-            <span>Web App</span>
-            <span className="ok">running</span>
-          </div>
-          <div className="status-row">
-            <span>API Health</span>
-            {health ? (
-              <span className="ok">
-                {health.status} ({health.nodeVersion})
-              </span>
-            ) : error ? (
-              <span className="err">offline ({error})</span>
-            ) : (
-              <span className="muted">checking...</span>
-            )}
-          </div>
-          <div className="status-row">
-            <span>PostgreSQL</span>
-            <span
-              className={
-                health?.dependencies.postgres === 'connected' ? 'ok' : 'muted'
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
               }
             >
-              {health ? health.dependencies.postgres : 'waiting'}
-            </span>
-          </div>
-          <div className="status-row">
-            <span>Redis</span>
-            <span
-              className={
-                health?.dependencies.redis === 'connected' ? 'ok' : 'muted'
-              }
-            >
-              {health ? health.dependencies.redis : 'waiting'}
-            </span>
-          </div>
-        </div>
-      </section>
-    </main>
+              <Route index element={<DashboardPage />} />
+              <Route path="organisation/companies" element={<CompaniesPage />} />
+              <Route path="organisation/sites" element={<SitesPage />} />
+              <Route path="organisation/locations" element={<LocationsPage />} />
+              <Route path="organisation/employees" element={<EmployeesPage />} />
+              <Route path="organisation/roles" element={<RolesPage />} />
+
+              <Route path="transfers" element={<TransferPlaceholderPage title="All Transfers" />} />
+              <Route
+                path="transfers/new"
+                element={<TransferPlaceholderPage title="Create Transfer" />}
+              />
+              <Route
+                path="transfers/pending-dispatch"
+                element={<TransferPlaceholderPage title="Pending Dispatch" />}
+              />
+              <Route
+                path="transfers/incoming"
+                element={<TransferPlaceholderPage title="Incoming Transfers" />}
+              />
+              <Route
+                path="transfers/history"
+                element={<TransferPlaceholderPage title="Transfer History" />}
+              />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
   );
 }
+
+export default App;
