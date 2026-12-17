@@ -16,7 +16,10 @@
     "build": "npm run build:api && npm run build:web",
     "build:api": "npm --workspace=@stockroom/api run build",
     "build:web": "npm --workspace=@stockroom/web run build",
-    "typecheck": "npm --workspace=@stockroom/api run typecheck && npm --workspace=@stockroom/web run typecheck"
+    "typecheck": "npm --workspace=@stockroom/api run typecheck && npm --workspace=@stockroom/web run typecheck",
+    "db:generate": "npm --workspace=@stockroom/api run prisma:generate",
+    "db:migrate": "npm --workspace=@stockroom/api run prisma:migrate",
+    "db:deploy": "npm --workspace=@stockroom/api run prisma:deploy"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
