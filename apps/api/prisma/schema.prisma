@@ -20,6 +20,7 @@ model Company {
 }
 
 model Site {
+  movements  Movement[]
   id         String      @id @default(uuid())
   companyId  String      @map("company_id")
   name       String
@@ -30,20 +31,23 @@ model Site {
   locations  Location[]
   staffRoles StaffRole[]
 
+  @@unique([id, companyId])
   @@index([companyId])
   @@map("sites")
 }
 
 model Location {
-  id          String   @id @default(uuid())
-  siteId      String   @map("site_id")
+  movements   Movement[]
+  id          String     @id @default(uuid())
+  siteId      String     @map("site_id")
   name        String
   code        String?
   description String?
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  site        Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
+  @@unique([id, siteId])
   @@index([siteId])
   @@map("locations")
 }
@@ -66,18 +70,51 @@ model StaffRole {
 }
 
 model ItemVariant {
-  id          String   @id @default(uuid())
-  companyId   String   @map("company_id")
+  movements   Movement[]
+  id          String     @id @default(uuid())
+  companyId   String     @map("company_id")
   code        String
   name        String
   description String?
-  unit        String   @default("each")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  unit        String     @default("each")
+  isActive    Boolean    @default(true) @map("is_active")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
+  @@unique([id, companyId])
   @@unique([companyId, code])
   @@index([companyId])
   @@map("item_variants")
+}
+
+enum MovementType {
+  RECEIPT
+  DISPATCH
+  ADJUSTMENT
+  REVERSAL
+}
+
+model Movement {
+  id            String       @id @default(uuid())
+  companyId     String       @map("company_id")
+  siteId        String       @map("site_id")
+  itemVariantId String       @map("item_variant_id")
+  locationId    String?      @map("location_id")
+  actorId       String       @map("actor_id")
+  quantity      Int
+  type          MovementType
+  reason        String
+  reference     String?
+  reversalOfId  String?      @unique @map("reversal_of_id")
+  reversalOf    Movement?    @relation("Correction", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy    Movement?    @relation("Correction")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  site          Site         @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  itemVariant   ItemVariant  @relation(fields: [itemVariantId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  location      Location?    @relation(fields: [locationId, siteId], references: [id, siteId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, siteId, itemVariantId, createdAt, id])
+  @@index([companyId, createdAt, id])
+  @@map("movements")
 }

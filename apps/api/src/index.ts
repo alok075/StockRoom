@@ -1,12 +1,15 @@
 import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 import { config } from './config.js';
+import { prisma } from './db.js';
+import { ledgerRouter } from './ledgerRoutes.js';
 import { getHealthReport } from './health.js';
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use('/api/stock', ledgerRouter(prisma));
 
 app.get('/', (_req: Request, res: Response) => {
   res.json({
