@@ -40,7 +40,13 @@ Node 22 + React 18 TypeScript monorepo skeleton with Docker Compose for local Po
    npm install
    ```
 
-5. Start both the API and web dev servers:
+5. Run database migrations and generate the Prisma client:
+
+   ```bash
+   npm run db:migrate
+   ```
+
+6. Start both the API and web dev servers:
 
    ```bash
    npm run dev
@@ -54,6 +60,9 @@ Node 22 + React 18 TypeScript monorepo skeleton with Docker Compose for local Po
 - `npm run dev` — Run `@stockroom/api` and `@stockroom/web` concurrently
 - `npm run dev:api` — Run only the Node TypeScript API
 - `npm run dev:web` — Run only the React 18 Vite app
+- `npm run db:generate` — Generate the Prisma Client
+- `npm run db:migrate` — Run Prisma development migrations
+- `npm run db:deploy` — Apply pending Prisma migrations
 - `npm run typecheck` — Type-check both TypeScript workspaces
 - `npm run build` — Build both workspaces into `dist/`
 
