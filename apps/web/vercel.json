@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://stockroom-ts7o.vercel.app.vercel.app/api/:path*"
+      "destination": "https://stockroom-ts7o.vercel.app/api/:path*"
     }
   ]
 }
