@@ -27,16 +27,21 @@ async function handleHealth(_req: Request, res: Response): Promise<void> {
 app.get('/health', handleHealth);
 app.get('/api/health', handleHealth);
 
-const server = app.listen(config.port, () => {
-  console.log(`StockRoom API listening on http://localhost:${config.port}`);
-});
-
-function shutdown(signal: string): void {
-  console.log(`Received ${signal}, shutting down StockRoom API...`);
-  server.close(() => {
-    process.exit(0);
+// Vercel runs the app itself, so only start a server on your own computer or Render.
+if (!process.env.VERCEL) {
+  const server = app.listen(config.port, () => {
+    console.log(`StockRoom API listening on http://localhost:${config.port}`);
   });
+
+  const shutdown = (signal: string): void => {
+    console.log(`Received ${signal}, shutting down StockRoom API...`);
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+export default app;
