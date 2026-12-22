@@ -1,31 +1,8 @@
-import cors from 'cors';
-import express, { type Request, type Response } from 'express';
 import { config } from './config.js';
 import { prisma } from './db.js';
-import { ledgerRouter } from './ledgerRoutes.js';
-import { getHealthReport } from './health.js';
+import { createApp } from './app.js';
 
-const app = express();
-
-app.use(cors());
-app.use(express.json());
-app.use('/api/stock', ledgerRouter(prisma));
-
-app.get('/', (_req: Request, res: Response) => {
-  res.json({
-    name: 'StockRoom API',
-    status: 'running',
-    health: '/health',
-  });
-});
-
-async function handleHealth(_req: Request, res: Response): Promise<void> {
-  const report = await getHealthReport();
-  res.status(200).json(report);
-}
-
-app.get('/health', handleHealth);
-app.get('/api/health', handleHealth);
+const app = createApp();
 
 // Vercel runs the app itself, so only start a server on your own computer or Render.
 if (!process.env.VERCEL) {
@@ -36,7 +13,9 @@ if (!process.env.VERCEL) {
   const shutdown = (signal: string): void => {
     console.log(`Received ${signal}, shutting down StockRoom API...`);
     server.close(() => {
-      process.exit(0);
+      void prisma.$disconnect().finally(() => {
+        process.exit(0);
+      });
     });
   };
 

@@ -7,29 +7,49 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum MovementType {
+  RECEIPT
+  DISPATCH
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum PurchaseOrderStatus {
+  OPEN
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
 model Company {
-  id           String        @id @default(uuid())
-  name         String
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
-  sites        Site[]
-  staffRoles   StaffRole[]
-  itemVariants ItemVariant[]
+  id                 String              @id @default(uuid())
+  name               String
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  sites              Site[]
+  staffRoles         StaffRole[]
+  itemVariants       ItemVariant[]
+  purchaseOrders     PurchaseOrder[]
+  purchaseOrderLines PurchaseOrderLine[]
+  receipts           Receipt[]
+  receiptLines       ReceiptLine[]
 
   @@map("companies")
 }
 
 model Site {
-  movements  Movement[]
-  id         String      @id @default(uuid())
-  companyId  String      @map("company_id")
-  name       String
-  address    String?
-  createdAt  DateTime    @default(now()) @map("created_at")
-  updatedAt  DateTime    @updatedAt @map("updated_at")
-  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  locations  Location[]
-  staffRoles StaffRole[]
+  id             String          @id @default(uuid())
+  companyId      String          @map("company_id")
+  name           String
+  address        String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locations      Location[]
+  staffRoles     StaffRole[]
+  movements      Movement[]
+  purchaseOrders PurchaseOrder[]
+  receipts       Receipt[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -37,7 +57,6 @@ model Site {
 }
 
 model Location {
-  movements   Movement[]
   id          String     @id @default(uuid())
   siteId      String     @map("site_id")
   name        String
@@ -46,6 +65,7 @@ model Location {
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
   site        Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  movements   Movement[]
 
   @@unique([id, siteId])
   @@index([siteId])
@@ -70,29 +90,24 @@ model StaffRole {
 }
 
 model ItemVariant {
-  movements   Movement[]
-  id          String     @id @default(uuid())
-  companyId   String     @map("company_id")
-  code        String
-  name        String
-  description String?
-  unit        String     @default("each")
-  isActive    Boolean    @default(true) @map("is_active")
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id                 String              @id @default(uuid())
+  companyId          String              @map("company_id")
+  code               String
+  name               String
+  description        String?
+  unit               String              @default("each")
+  isActive           Boolean             @default(true) @map("is_active")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  movements          Movement[]
+  purchaseOrderLines PurchaseOrderLine[]
+  receiptLines       ReceiptLine[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
   @@index([companyId])
   @@map("item_variants")
-}
-
-enum MovementType {
-  RECEIPT
-  DISPATCH
-  ADJUSTMENT
-  REVERSAL
 }
 
 model Movement {
@@ -117,4 +132,90 @@ model Movement {
   @@index([companyId, siteId, itemVariantId, createdAt, id])
   @@index([companyId, createdAt, id])
   @@map("movements")
+}
+
+/// Purchase order header (BRD R14-R16): supports multiple partial receipts, never exceeding ordered quantities.
+model PurchaseOrder {
+  id           String              @id @default(uuid())
+  companyId    String              @map("company_id")
+  siteId       String              @map("site_id")
+  orderNumber  String              @map("order_number")
+  supplierName String              @map("supplier_name")
+  status       PurchaseOrderStatus @default(OPEN)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site         Site                @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  lines        PurchaseOrderLine[]
+  receipts     Receipt[]
+
+  @@unique([companyId, orderNumber])
+  @@index([companyId])
+  @@index([siteId])
+  @@map("purchase_orders")
+}
+
+/// Purchase order line item tracking orderedQuantity vs cumulative receivedQuantity.
+model PurchaseOrderLine {
+  id               String        @id @default(uuid())
+  companyId        String        @map("company_id")
+  purchaseOrderId  String        @map("purchase_order_id")
+  itemVariantId    String        @map("item_variant_id")
+  orderedQuantity  Int           @map("ordered_quantity")
+  receivedQuantity Int           @default(0) @map("received_quantity")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  company          Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  itemVariant      ItemVariant   @relation(fields: [itemVariantId], references: [id], onDelete: Restrict)
+  receiptLines     ReceiptLine[]
+
+  @@index([companyId])
+  @@index([purchaseOrderId])
+  @@index([itemVariantId])
+  @@map("purchase_order_lines")
+}
+
+/// Goods receipt recorded against a purchase order (BRD R15, R17).
+model Receipt {
+  id                    String        @id @default(uuid())
+  companyId             String        @map("company_id")
+  purchaseOrderId       String        @map("purchase_order_id")
+  siteId                String        @map("site_id")
+  supplierChallanNumber String?       @map("supplier_challan_number")
+  season                String?
+  notes                 String?
+  receivedAt            DateTime      @default(now()) @map("received_at")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+  company               Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrder         PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  site                  Site          @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  lines                 ReceiptLine[]
+
+  @@index([companyId])
+  @@index([purchaseOrderId])
+  @@index([siteId])
+  @@map("receipts")
+}
+
+model ReceiptLine {
+  id                  String            @id @default(uuid())
+  companyId           String            @map("company_id")
+  receiptId           String            @map("receipt_id")
+  purchaseOrderLineId String            @map("purchase_order_line_id")
+  itemVariantId       String            @map("item_variant_id")
+  quantity            Int
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+  company             Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  receipt             Receipt           @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  purchaseOrderLine   PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+  itemVariant         ItemVariant       @relation(fields: [itemVariantId], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([receiptId])
+  @@index([purchaseOrderLineId])
+  @@index([itemVariantId])
+  @@map("receipt_lines")
 }

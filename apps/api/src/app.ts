@@ -1,0 +1,78 @@
+import type { PrismaClient } from '@prisma/client';
+import cors from 'cors';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
+import { prisma as defaultPrisma } from './db.js';
+import { HttpError } from './errors.js';
+import { getHealthReport } from './health.js';
+import { ledgerRouter } from './ledgerRoutes.js';
+import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
+import { receiptsRouter } from './routes/receipts.js';
+
+/**
+ * Builds the Express application with health, ledger, purchase order, and receipt routes.
+ */
+export function createApp(db: PrismaClient = defaultPrisma) {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json());
+  app.use('/api/stock', ledgerRouter(db));
+
+  app.get('/', (_req: Request, res: Response) => {
+    res.json({
+      name: 'StockRoom API',
+      status: 'running',
+      health: '/health',
+    });
+  });
+
+  async function handleHealth(_req: Request, res: Response): Promise<void> {
+    const report = await getHealthReport();
+    res.status(200).json(report);
+  }
+
+  app.get('/health', handleHealth);
+  app.get('/api/health', handleHealth);
+  app.get('/api/v1/health', handleHealth);
+
+  app.use('/api/v1/purchase-orders', purchaseOrdersRouter(db));
+  app.use('/api/v1/receipts', receiptsRouter(db));
+
+  app.use(
+    (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+      if (err instanceof HttpError) {
+        res.status(err.statusCode).json({
+          error: err.code,
+          message: err.message,
+          ...(err.details ? { details: err.details } : {}),
+        });
+        return;
+      }
+
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'type' in err &&
+        err.type === 'entity.parse.failed'
+      ) {
+        res.status(400).json({
+          error: 'INVALID_JSON',
+          message: 'Request body must be valid JSON',
+        });
+        return;
+      }
+
+      console.error(err);
+      res.status(500).json({
+        error: 'INTERNAL_SERVER_ERROR',
+        message: 'Unexpected server error',
+      });
+    }
+  );
+
+  return app;
+}
