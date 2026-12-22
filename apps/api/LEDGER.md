@@ -6,16 +6,30 @@ Run `npm run dev:api` after setting up access.
 
 ## Access
 
-Production middleware must authorize each operation and set res.locals.ledgerActor
-to { companyId, actorId, siteIds } before the router. The actor ID is a string
-until staff accounts exist. Only grant write access to trusted operators.
-Count approval, transfer state and order limits belong to the calling workflows.
-Requests without an identity return 401.
+On an empty local database, run `npm run setup:admin --workspace=@stockroom/api`
+from the repository root in an interactive terminal. Enter the company, site and
+login, then a password of 15 to 256 characters. Never place the password in Git.
+Login names are lowercased and unique across the installation.
 
-For local testing only, set NODE_ENV=development, LEDGER_DEV_TOKEN (a long random
-secret), LEDGER_COMPANY_ID, LEDGER_ACTOR_ID and LEDGER_SITE_IDS (comma-separated)
-in the root .env. Use existing company, site and item IDs. Send the header
-`Authorization: Bearer <your token>`. Keep these settings out of production.
+POST /api/v1/auth/login with JSON fields `login` and `password`. Send the returned
+token in `Authorization: Bearer <token>` over HTTPS. Sessions expire after eight
+hours. GET /api/v1/auth/me returns the current user. POST /api/v1/auth/logout
+revokes that session. Failed logins are limited per IP per process. Configure
+shared rate limits at the gateway when running multiple instances.
+
+Active employees need an active assigned site. Stock balances cover the company.
+Movement history and writes are restricted to assigned sites. Site-specific
+roles further restrict assignments. StaffRole.permissions controls access.
+
+- `stock:write` permits manual ledger entries and reversals.
+- `receiving` permits purchase order reads, creation and receiving.
+- `users:read` permits GET /api/users.
+- `users:manage` permits POST /api/users/:id/deactivate and revokes all target sessions.
+
+Use GET /api/organisations/me, /api/sites, /api/items, /api/items/:id and
+/api/v1/products?search= for company data. GET /api/v1/stock?productId= takes
+an item variant ID and returns on-hand pieces by site. Transit requires the
+transfer module. Authentication, membership and permission checks run on each request.
 
 ## Requests under /api/stock
 

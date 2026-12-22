@@ -13,11 +13,10 @@ export function receiptsRouter(db: PrismaClient) {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const body = (req.body ?? {}) as Partial<ReceivePurchaseOrderInput>;
-        const headerCompanyId = req.header('x-company-id')?.trim();
         const result = await receiveAgainstPurchaseOrder(
           {
             ...body,
-            companyId: body.companyId ?? (headerCompanyId || undefined),
+            ...res.locals.ledgerActor,
             purchaseOrderId: body.purchaseOrderId ?? '',
           },
           db

@@ -23,6 +23,7 @@ export interface CreatePurchaseOrderLineInput {
 
 export interface CreatePurchaseOrderInput {
   companyId: string;
+  siteIds: string[];
   siteId: string;
   orderNumber: string;
   supplierName: string;
@@ -35,9 +36,10 @@ export interface ReceiveLineInput {
 }
 
 export interface ReceivePurchaseOrderInput {
-  companyId?: string;
+  companyId: string;
+  siteIds: string[];
   purchaseOrderId: string;
-  actorId?: string;
+  actorId: string;
   supplierChallanNumber?: string;
   season?: string;
   notes?: string;
@@ -133,8 +135,9 @@ export async function createPurchaseOrder(
     ),
   }));
 
+  if (!input.siteIds.includes(siteId)) throw new NotFoundError();
   const site = await db.site.findFirst({
-    where: { id: siteId, companyId },
+    where: { id: siteId, companyId, isActive: true },
     select: { id: true },
   });
   if (!site) {
@@ -168,7 +171,7 @@ export async function createPurchaseOrder(
         },
       },
       include: {
-        lines: { orderBy: { createdAt: 'asc' } },
+        lines: { where: { companyId }, orderBy: { createdAt: 'asc' } },
       },
     });
 
@@ -191,18 +194,20 @@ export async function createPurchaseOrder(
  */
 export async function getPurchaseOrderById(
   id: string,
-  companyId?: string,
+  companyId: string,
+  siteIds: string[],
   db: PrismaClient = defaultPrisma
 ): Promise<FormattedPurchaseOrder> {
   const poId = assertNonEmptyString(id, 'id');
 
   const po = await db.purchaseOrder.findFirst({
-    where: companyId ? { id: poId, companyId } : { id: poId },
+    where: { id: poId, companyId, siteId: { in: siteIds }, site: { companyId } },
     include: {
-      lines: { orderBy: { createdAt: 'asc' } },
+      lines: { where: { companyId }, orderBy: { createdAt: 'asc' } },
       receipts: {
+        where: { companyId },
         orderBy: { receivedAt: 'asc' },
-        include: { lines: { orderBy: { createdAt: 'asc' } } },
+        include: { lines: { where: { companyId }, orderBy: { createdAt: 'asc' } } },
       },
     },
   });
@@ -262,10 +267,7 @@ export async function receiveAgainstPurchaseOrder(
     input.purchaseOrderId,
     'purchaseOrderId'
   );
-  const companyId =
-    input.companyId !== undefined
-      ? assertNonEmptyString(input.companyId, 'companyId')
-      : undefined;
+  const companyId = assertNonEmptyString(input.companyId, 'companyId');
   const requestedLines = normalizeReceiptLines(input);
   const sortedLineIds = requestedLines
     .map((l) => l.purchaseOrderLineId)
@@ -273,7 +275,7 @@ export async function receiveAgainstPurchaseOrder(
 
   return db.$transaction(async (tx) => {
     const po = await tx.purchaseOrder.findFirst({
-      where: companyId ? { id: purchaseOrderId, companyId } : { id: purchaseOrderId },
+      where: { id: purchaseOrderId, companyId, siteId: { in: input.siteIds }, site: { companyId, isActive: true } },
     });
 
     if (!po) {
@@ -289,7 +291,7 @@ export async function receiveAgainstPurchaseOrder(
       Prisma.sql`
         SELECT id, purchase_order_id, item_variant_id, ordered_quantity, received_quantity
         FROM purchase_order_lines
-        WHERE id IN (${Prisma.join(sortedLineIds)})
+        WHERE company_id = ${companyId} AND purchase_order_id = ${po.id} AND id IN (${Prisma.join(sortedLineIds)})
         ORDER BY id
         FOR UPDATE
       `
@@ -337,7 +339,7 @@ export async function receiveAgainstPurchaseOrder(
       const row = lockedById.get(reqLine.purchaseOrderLineId)!;
 
       await tx.purchaseOrderLine.update({
-        where: { id: row.id },
+        where: { id: row.id, companyId },
         data: {
           receivedQuantity: { increment: reqLine.quantity },
         },
@@ -359,7 +361,7 @@ export async function receiveAgainstPurchaseOrder(
           companyId: po.companyId,
           siteId: po.siteId,
           itemVariantId: row.item_variant_id,
-          actorId: input.actorId?.trim() || 'system',
+          actorId: input.actorId,
           quantity: reqLine.quantity,
           type: MovementType.RECEIPT,
           reason: `PO ${po.orderNumber} receipt`,
@@ -369,7 +371,7 @@ export async function receiveAgainstPurchaseOrder(
     }
 
     const allLines = await tx.purchaseOrderLine.findMany({
-      where: { purchaseOrderId: po.id },
+      where: { purchaseOrderId: po.id, companyId },
       orderBy: { createdAt: 'asc' },
     });
 
@@ -384,10 +386,10 @@ export async function receiveAgainstPurchaseOrder(
         : PurchaseOrderStatus.OPEN;
 
     const updatedPo = await tx.purchaseOrder.update({
-      where: { id: po.id },
+      where: { id: po.id, companyId },
       data: { status: nextStatus },
       include: {
-        lines: { orderBy: { createdAt: 'asc' } },
+        lines: { where: { companyId }, orderBy: { createdAt: 'asc' } },
       },
     });
 

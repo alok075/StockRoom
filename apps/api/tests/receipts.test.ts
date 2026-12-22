@@ -1,5 +1,6 @@
+import { hashPassword } from '../src/access.js';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -34,6 +35,19 @@ interface PurchaseOrderResponse {
 
 describe('POST /api/v1/receipts', () => {
   let baseUrl = '';
+  let authorization = '';
+  let otherAuth = '';
+  let otherSite = '';
+  let otherItem = '';
+  const password = randomUUID();
+  async function signIn(login: string) {
+    const response = await fetch(baseUrl + '/api/v1/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login, password }),
+    });
+    assert.equal(response.status, 200);
+    return 'Bearer ' + (await response.json()).token;
+  }
   let server: ReturnType<ReturnType<typeof createApp>['listen']> | undefined;
   let db: PrismaClient | undefined;
   let pgClient: pg.Client | undefined;
@@ -100,6 +114,21 @@ describe('POST /api/v1/receipts', () => {
       },
     });
     itemVariantId = variant.id;
+    otherSite = (await db.site.create({ data: { companyId: otherCompanyId, name: 'Other' } })).id;
+    otherItem = (await db.itemVariant.create({
+      data: { companyId: otherCompanyId, name: 'Other', code: variant.code },
+    })).id;
+    for (const [tenant, site, login] of [[companyId, siteId, 'alpha'], [otherCompanyId, otherSite, 'beta']]) {
+      const role = await db.staffRole.create({ data: {
+        companyId: tenant, name: 'Operator', permissions: ['receiving', 'stock:write', 'users:read', 'users:manage'],
+      } });
+      await db.employee.create({ data: {
+        companyId: tenant, roleId: role.id, login, passwordHash: await hashPassword(password),
+        sites: { create: { site: { connect: { id: site } } } },
+      } });
+    }
+    authorization = await signIn('alpha');
+    otherAuth = await signIn('beta');
   });
 
   after(async () => {
@@ -126,9 +155,10 @@ describe('POST /api/v1/receipts', () => {
   });
 
   it('allows a part receipt (3 of 5) leaving 2 open, and rejects an over-receipt', async () => {
+    assert.ok(db);
     const createPoRes = await fetch(`${baseUrl}/api/v1/purchase-orders`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({
         companyId,
         siteId,
@@ -150,10 +180,11 @@ describe('POST /api/v1/receipts', () => {
     // 1. Part receipt: receive 3 of 5 ordered units
     const partReceiptRes = await fetch(`${baseUrl}/api/v1/receipts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({
         companyId,
         purchaseOrderId: createdPo.id,
+        actorId: 'spoofed',
         supplierChallanNumber: 'CH-2026-001',
         season: 'FEST26',
         lines: [{ purchaseOrderLineId: poLineId, quantity: 3 }],
@@ -174,7 +205,7 @@ describe('POST /api/v1/receipts', () => {
 
     // Confirm persisted state via GET endpoint
     const getPoRes = await fetch(
-      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${companyId}`
+      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${companyId}`, { headers: { authorization } }
     );
     assert.equal(getPoRes.status, 200);
     const fetchedPo = (await getPoRes.json()) as PurchaseOrderResponse;
@@ -185,7 +216,7 @@ describe('POST /api/v1/receipts', () => {
     // 2. Over-receipt attempt: receiving 3 more would total 6 > 5
     const overReceiptRes = await fetch(`${baseUrl}/api/v1/receipts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({
         companyId,
         purchaseOrderId: createdPo.id,
@@ -204,7 +235,7 @@ describe('POST /api/v1/receipts', () => {
 
     // Confirm over-receipt left PO quantities and receipt count unchanged
     const afterOverRes = await fetch(
-      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${companyId}`
+      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${companyId}`, { headers: { authorization } }
     );
     assert.equal(afterOverRes.status, 200);
     const afterOverPo = (await afterOverRes.json()) as PurchaseOrderResponse;
@@ -215,7 +246,7 @@ describe('POST /api/v1/receipts', () => {
     // 3. Receive remaining 2 units to complete the PO
     const finalReceiptRes = await fetch(`${baseUrl}/api/v1/receipts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({
         companyId,
         purchaseOrderId: createdPo.id,
@@ -242,10 +273,95 @@ describe('POST /api/v1/receipts', () => {
       5
     );
 
+    const actor = await db.employee.findUniqueOrThrow({ where: { login: 'alpha' } });
+    assert.equal(await db.movement.count({ where: { companyId, itemVariantId, actorId: actor.id } }), 2);
+
     // 5. Cross-company lookup returns 404
     const crossCompanyRes = await fetch(
-      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${otherCompanyId}`
+      `${baseUrl}/api/v1/purchase-orders/${createdPo.id}?companyId=${otherCompanyId}`, { headers: { authorization } }
     );
     assert.equal(crossCompanyRes.status, 404);
+  });
+  it('isolates authenticated companies, stock, movements and purchasing', async () => {
+    assert.ok(db);
+    const sku = await db.itemVariant.create({ data: { companyId, code: 'independent', name: 'Test' } });
+    const entry = { siteId, itemVariantId: sku.id, quantity: 8, type: 'RECEIPT', reason: 'delivery' };
+    const other = { ...entry, siteId: otherSite, itemVariantId: otherItem, quantity: 713 };
+    const request = (path: string, token = authorization, data?: object) =>
+      fetch(baseUrl + '/api' + path, {
+        method: data ? 'POST' : 'GET',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+    for (const path of ['/items', '/sites', '/users', '/organisations/me', '/stock/movements',
+      '/v1/stock', '/v1/auth/me', '/v1/purchase-orders/test']) {
+      assert.equal((await request(path, '')).status, 401);
+    }
+    assert.equal((await request('/v1/receipts', '', {})).status, 401);
+    assert.equal((await request('/v1/auth/login', '', { login: 'alpha', password: randomUUID() })).status, 401);
+    const own = await request('/stock/movements', authorization, entry);
+    assert.equal(own.status, 201);
+    const posted = await request('/stock/movements', otherAuth, other);
+    assert.equal(posted.status, 201);
+    const movement = (await posted.json()).movement;
+    const stock = await request('/v1/stock?productId=' + sku.id);
+    assert.deepEqual((await stock.json()).sites, [{ siteId, quantity: 8 }]);
+    const before = await db.movement.count();
+    for (const path of ['/items/' + otherItem, '/items?companyId=' + otherCompanyId,
+      '/stock/movements/' + movement.id, '/v1/stock?productId=' + otherItem,
+      '/stock/balance?siteId=' + otherSite + '&itemVariantId=' + otherItem]) {
+      const denied = await request(path);
+      assert.equal(denied.status, 404);
+      assert.doesNotMatch(await denied.text(), /713|beta/);
+    }
+    for (const field of [{ siteId: otherSite }, { itemVariantId: otherItem }, { companyId: otherCompanyId }]) {
+      assert.equal((await request('/stock/movements', authorization, { ...entry, ...field })).status, 404);
+    }
+    assert.equal(await db.movement.count(), before);
+    for (const path of ['/items', '/sites', '/users', '/v1/products?search=', '/stock/movements']) {
+      const rows = await (await request(path)).json();
+      assert.ok(rows.length);
+      assert.ok(rows.every((row: any) => path === '/users' ? row.login === 'alpha' && !row.passwordHash : row.companyId === companyId));
+    }
+    const order = await (await request('/v1/purchase-orders', otherAuth, {
+      siteId: otherSite, supplierName: 'Test', orderNumber: 'B1',
+      lines: [{ itemVariantId: otherItem, orderedQuantity: 5 }],
+    })).json();
+    assert.ok(order.id);
+    const visible = await (await request('/v1/purchase-orders')).json();
+    assert.ok(!visible.some((row: { id: string }) => row.id === order.id));
+    const ownOrders = await (await request('/v1/purchase-orders', otherAuth)).json();
+    assert.equal(ownOrders[0].id, order.id);
+    assert.ok((await (await request('/v1/auth/me')).json()).permissions.includes('receiving'));
+    assert.equal((await request('/v1/purchase-orders/' + order.id)).status, 404);
+    assert.equal((await request('/v1/receipts', authorization, {
+      purchaseOrderId: order.id, supplierChallanNumber: 'bad', season: 'AW26',
+      lines: [{ purchaseOrderLineId: order.lines[0].id, quantity: 1 }],
+    })).status, 404);
+    assert.equal(await db.receipt.count({ where: { companyId: otherCompanyId } }), 0);
+    const beta = (await (await request('/v1/auth/me', otherAuth)).json()).id;
+    assert.equal((await request('/users/' + beta + '/deactivate', authorization, {})).status, 404);
+    const spoof = await fetch(baseUrl + '/api/sites', { headers: { authorization, 'x-company-id': otherCompanyId } });
+    assert.equal(spoof.status, 404);
+    await db.staffRole.updateMany({ where: { companyId: otherCompanyId }, data: { permissions: ['users:manage'] } });
+    assert.equal((await request('/stock/movements', otherAuth, other)).status, 403);
+    assert.equal((await request('/users/' + beta + '/deactivate', otherAuth, {})).status, 204);
+    assert.equal(await db.session.count({ where: { employeeId: beta } }), 0);
+    assert.equal((await request('/v1/auth/me', otherAuth)).status, 401);
+    const temporary = await signIn('alpha');
+    assert.equal((await request('/v1/auth/logout', temporary, {})).status, 204);
+    assert.equal((await request('/v1/auth/me', temporary)).status, 401);
+  });
+
+  it('expires bearer tokens and blocks assignments across company boundaries', async () => {
+    assert.ok(db);
+    const token = await signIn('alpha');
+    const digest = createHash('sha256').update(token.slice(7)).digest('hex');
+    const session = await db.session.update({ where: { digest }, data: { expiresAt: new Date(0) } });
+    const response = await fetch(baseUrl + '/api/v1/auth/me', { headers: { authorization: token } });
+    assert.equal(response.status, 401);
+    await assert.rejects(db.employeeSite.create({
+      data: { employeeId: session.employeeId, companyId, siteId: otherSite },
+    }), { code: 'P2003' });
   });
 });

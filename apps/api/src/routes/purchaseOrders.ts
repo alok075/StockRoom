@@ -6,30 +6,31 @@ import {
   type CreatePurchaseOrderInput,
 } from '../services/receiving.js';
 
-function extractOptionalCompanyId(req: Request): string | undefined {
-  const fromQuery = req.query.companyId;
-  if (typeof fromQuery === 'string' && fromQuery.trim().length > 0) {
-    return fromQuery.trim();
-  }
-  const fromHeader = req.header('x-company-id');
-  if (typeof fromHeader === 'string' && fromHeader.trim().length > 0) {
-    return fromHeader.trim();
-  }
-  return undefined;
-}
-
 export function purchaseOrdersRouter(db: PrismaClient) {
   const router = Router();
+
+  router.get('/', async (_req, res, next) => {
+    try {
+      const { companyId, siteIds } = res.locals.ledgerActor;
+      res.json(await db.purchaseOrder.findMany({
+        where: { companyId, siteId: { in: siteIds }, site: { companyId } },
+        select: { id: true, orderNumber: true, supplierName: true, status: true, siteId: true },
+        orderBy: { createdAt: 'desc' },
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post(
     '/',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const body = (req.body ?? {}) as Partial<CreatePurchaseOrderInput>;
-        const companyId = body.companyId ?? extractOptionalCompanyId(req) ?? '';
+        const { companyId, siteIds } = res.locals.ledgerActor;
         const created = await createPurchaseOrder(
           {
-            companyId,
+            companyId, siteIds,
             siteId: body.siteId ?? '',
             orderNumber: body.orderNumber ?? '',
             supplierName: body.supplierName ?? '',
@@ -53,7 +54,8 @@ export function purchaseOrdersRouter(db: PrismaClient) {
           : req.params.id;
         const po = await getPurchaseOrderById(
           idParam ?? '',
-          extractOptionalCompanyId(req),
+          res.locals.ledgerActor.companyId,
+          res.locals.ledgerActor.siteIds,
           db
         );
         res.status(200).json(po);

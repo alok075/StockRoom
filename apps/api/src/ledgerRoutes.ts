@@ -42,21 +42,12 @@ function page(value: unknown, fallback: number, min: number, max: number) {
   return +value;
 }
 
-function developmentActor(req: Request): Actor | undefined {
-  const { NODE_ENV, LEDGER_DEV_TOKEN, LEDGER_COMPANY_ID, LEDGER_ACTOR_ID, LEDGER_SITE_IDS } = process.env;
-  if (NODE_ENV === 'development' && LEDGER_DEV_TOKEN && LEDGER_COMPANY_ID && LEDGER_ACTOR_ID &&
-      LEDGER_SITE_IDS && req.get('authorization') === 'Bearer ' + LEDGER_DEV_TOKEN) {
-    return { companyId: LEDGER_COMPANY_ID, actorId: LEDGER_ACTOR_ID,
-      siteIds: LEDGER_SITE_IDS.split(',').map(id => id.trim()).filter(Boolean) };
-  }
-}
-
 export function ledgerRouter(db: PrismaClient) {
   const router = Router();
   function handle(action: (req: Request, actor: Actor) => Promise<unknown>, status = 200) {
     return async (req: Request, res: Response) => {
       try {
-        const actor: Actor | undefined = res.locals.ledgerActor ?? developmentActor(req);
+        const actor: Actor | undefined = res.locals.ledgerActor;
         if (!actor) throw new LedgerError(401, 'Authentication required');
         res.status(status).json(await action(req, actor));
       } catch (error) {
