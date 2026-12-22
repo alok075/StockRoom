@@ -38,6 +38,8 @@ model Company {
 }
 
 model Site {
+  assignments EmployeeSite[]
+  isActive Boolean @default(true) @map("is_active")
   id             String          @id @default(uuid())
   companyId      String          @map("company_id")
   name           String
@@ -73,6 +75,8 @@ model Location {
 }
 
 model StaffRole {
+  employees Employee[]
+  @@unique([id, companyId])
   id          String   @id @default(uuid())
   companyId   String   @map("company_id")
   siteId      String?  @map("site_id")
@@ -218,4 +222,40 @@ model ReceiptLine {
   @@index([purchaseOrderLineId])
   @@index([itemVariantId])
   @@map("receipt_lines")
+}
+
+model Employee {
+  id String @id @default(uuid())
+  login String @unique
+  passwordHash String @map("password_hash")
+  isActive Boolean @default(true) @map("is_active")
+  companyId String @map("company_id")
+  roleId String @map("role_id")
+  role StaffRole @relation(fields: [roleId, companyId], references: [id, companyId], onUpdate: Restrict)
+  sites EmployeeSite[]
+  sessions Session[]
+  @@unique([id, companyId])
+  @@index([companyId, roleId])
+  @@map("employees")
+}
+
+model EmployeeSite {
+  employeeId String @map("employee_id")
+  companyId String @map("company_id")
+  siteId String @map("site_id")
+  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onUpdate: Restrict)
+  site Site @relation(fields: [siteId, companyId], references: [id, companyId], onUpdate: Restrict)
+  @@id([employeeId, siteId])
+  @@index([siteId, companyId])
+  @@map("employee_sites")
+}
+
+model Session {
+  digest String @id
+  employeeId String @map("employee_id")
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  @@index([employeeId])
+  @@index([expiresAt])
+  @@map("sessions")
 }

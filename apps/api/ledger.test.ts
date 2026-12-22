@@ -59,6 +59,34 @@ test('ledger HTTP and PostgreSQL integration', async t => {
     assert.equal((await post({ companyId: 'b' })).status, 400);
     assert.equal((await post({ itemVariantId: 'b' })).status, 404);
     assert.equal((await post({ locationId: 'foreign' })).status, 404);
+    const foreign = await db.movement.create({ data: {
+      ...receipt, companyId: 'b', siteId: 'other', itemVariantId: 'b',
+      type: 'RECEIPT', actorId: 'user-b', quantity: 731,
+    } });
+    for (const path of [
+      '/balance?siteId=other&itemVariantId=b&companyId=b',
+      '/balance?siteId=s&itemVariantId=b',
+      '/movements/' + foreign.id + '?companyId=b',
+    ]) {
+      const denied = await call(path);
+      assert.equal(denied.status, 404);
+      assert.doesNotMatch(JSON.stringify(denied.body), /731|user-b/);
+    }
+    assert.deepEqual((await call('/movements?companyId=b')).body, []);
+    assert.equal((await call('/movements/' + foreign.id + '/reverse', { reason: 'error' })).status, 404);
+    assert.equal((await post({ siteId: 'other' })).status, 404);
+    assert.equal(await db.movement.count(), 1);
+    // BRD R2 allows balance reads across the company, with writes limited to assigned sites.
+    await db.site.create({ data: { id: 's2', companyId: 'a', name: 'Second store' } });
+    const remote = await db.movement.create({ data: {
+      ...receipt, companyId: 'a', siteId: 's2', actorId: 'second-user', type: 'RECEIPT', quantity: 7,
+    } });
+    const read = await call('/balance?siteId=s2&itemVariantId=a');
+    assert.equal(read.status, 200);
+    assert.equal(read.body.quantity, 7);
+    assert.equal((await post({ siteId: 's2' })).status, 404);
+    assert.equal((await call('/movements/' + remote.id + '/reverse', { reason: 'error' })).status, 404);
+    assert.equal(await db.movement.count({ where: { siteId: 's2' } }), 1);
     const responses = await Promise.all(Array.from({ length: 50 }, () => post({})));
     assert.ok(responses.every(r => r.status === 201));
     const balance = async () => (await call('/balance?siteId=s&itemVariantId=a')).body.quantity;

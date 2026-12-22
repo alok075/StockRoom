@@ -1,3 +1,4 @@
+import { accessRouter, permit } from './access.js';
 import type { PrismaClient } from '@prisma/client';
 import cors from 'cors';
 import express, {
@@ -20,7 +21,6 @@ export function createApp(db: PrismaClient = defaultPrisma) {
 
   app.use(cors());
   app.use(express.json());
-  app.use('/api/stock', ledgerRouter(db));
 
   app.get('/', (_req: Request, res: Response) => {
     res.json({
@@ -39,8 +39,13 @@ export function createApp(db: PrismaClient = defaultPrisma) {
   app.get('/api/health', handleHealth);
   app.get('/api/v1/health', handleHealth);
 
-  app.use('/api/v1/purchase-orders', purchaseOrdersRouter(db));
-  app.use('/api/v1/receipts', receiptsRouter(db));
+  app.use('/api', accessRouter(db));
+  app.use('/api/stock', (req, res, next) => {
+    if (req.method !== 'POST') return next();
+    return permit('stock:write')(req, res, next);
+  }, ledgerRouter(db));
+  app.use('/api/v1/purchase-orders', permit('receiving'), purchaseOrdersRouter(db));
+  app.use('/api/v1/receipts', permit('receiving'), receiptsRouter(db));
 
   app.use(
     (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {

@@ -26,10 +26,10 @@ export async function lookup(db: Prisma.TransactionClient, actor: Actor, id: str
   return row;
 }
 
-async function checkStock(db: Prisma.TransactionClient, actor: Actor, key: StockKey) {
+async function checkStock(db: Prisma.TransactionClient, actor: Actor, key: StockKey, access: 'read' | 'write') {
   const { siteId, itemVariantId } = key;
   const { companyId } = actor;
-  if (!actor.siteIds.includes(siteId) ||
+  if ((access === 'write' && !actor.siteIds.includes(siteId)) ||
       !await db.site.findFirst({ where: { id: siteId, companyId } }) ||
       !await db.itemVariant.findFirst({ where: { id: itemVariantId, companyId } })) {
     throw new LedgerError(404, 'Site or item not found');
@@ -43,7 +43,7 @@ async function total(db: Prisma.TransactionClient, where: StockKey & { companyId
 }
 
 export async function balance(db: Prisma.TransactionClient, actor: Actor, key: StockKey) {
-  return total(db, await checkStock(db, actor, key));
+  return total(db, await checkStock(db, actor, key, 'read'));
 }
 
 export function record(db: PrismaClient, actor: Actor, input: Entry | { reverse: string; reason: string }) {
@@ -56,7 +56,7 @@ export function record(db: PrismaClient, actor: Actor, input: Entry | { reverse:
       type: 'REVERSAL' as const, reversalOfId: original!.id,
       quantity: -original!.quantity, reason: input.reason,
     } : input;
-    const key = await checkStock(tx, actor, entry);
+    const key = await checkStock(tx, actor, entry, 'write');
     if (entry.locationId && !await tx.location.findFirst({
       where: { id: entry.locationId, siteId: key.siteId },
     })) throw new LedgerError(404, 'Location not found');
