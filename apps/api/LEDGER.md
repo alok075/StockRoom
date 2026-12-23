@@ -60,8 +60,21 @@ Writes return 201 with movement and balance. Invalid input returns 400,
 missing or inaccessible records return 404, and stock or reversal conflicts return 409.
 To correct an entry, reverse it and submit the correct entry separately.
 
+## Inventory counts under /api/v1/inventory-counts
+
+POST `/` accepts `siteId`, `itemVariantId` and `countedQuantity`. The API captures
+the current ledger balance as `systemQuantity`. Matching quantities are created
+as `APPROVED` without a movement; differing quantities are created as `PENDING`
+without changing stock. GET `/` lists counts for the caller's assigned sites.
+
+POST `/:id/approve` approves a pending count and atomically records one
+`ADJUSTMENT` movement for `countedQuantity - systemQuantity`. The movement
+references the count ID and records the approver as its actor. A repeated
+approval returns 409. Count creation and approval require `stock:write`.
+
 ## Integration test
 
-Run `node --import tsx --test ledger.test.ts` from apps/api.
-Uses LEDGER_TEST_URL or DATABASE_URL on localhost. The test creates and removes
-a unique PostgreSQL schema and requires permission to create schemas.
+Run `npm test` from the repository root. The integration tests use
+`LEDGER_TEST_URL` when set, otherwise `DATABASE_URL`; the URL must point to a
+local PostgreSQL database. The tests create and remove unique schemas and
+require permission to create schemas.

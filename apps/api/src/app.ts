@@ -10,6 +10,7 @@ import { prisma as defaultPrisma } from './db.js';
 import { HttpError } from './errors.js';
 import { getHealthReport } from './health.js';
 import { ledgerRouter } from './ledgerRoutes.js';
+import { inventoryCountsRouter } from './routes/inventoryCounts.js';
 import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
 import { receiptsRouter } from './routes/receipts.js';
 
@@ -44,6 +45,10 @@ export function createApp(db: PrismaClient = defaultPrisma) {
     if (req.method !== 'POST') return next();
     return permit('stock:write')(req, res, next);
   }, ledgerRouter(db));
+  app.use('/api/v1/inventory-counts', (req, res, next) => {
+    if (req.method !== 'POST') return next();
+    return permit('stock:write')(req, res, next);
+  }, inventoryCountsRouter(db));
   app.use('/api/v1/purchase-orders', permit('receiving'), purchaseOrdersRouter(db));
   app.use('/api/v1/receipts', permit('receiving'), receiptsRouter(db));
 

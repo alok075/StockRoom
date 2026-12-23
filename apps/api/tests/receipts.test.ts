@@ -58,7 +58,7 @@ describe('POST /api/v1/receipts', () => {
   let itemVariantId = '';
 
   before(async () => {
-    const dbUrl = new URL(process.env.DATABASE_URL!);
+    const dbUrl = new URL(process.env.LEDGER_TEST_URL || process.env.DATABASE_URL!);
     assert.ok(['localhost', '127.0.0.1'].includes(dbUrl.hostname), 'Local PostgreSQL required');
 
     schemaName = `receipts_${randomUUID().replaceAll('-', '')}`;
@@ -363,5 +363,62 @@ describe('POST /api/v1/receipts', () => {
     await assert.rejects(db.employeeSite.create({
       data: { employeeId: session.employeeId, companyId, siteId: otherSite },
     }), { code: 'P2003' });
+  });
+
+  it('auto-approves matching counts and only adjusts stock after approving a difference', async () => {
+    assert.ok(db);
+    const item = await db.itemVariant.create({
+      data: { companyId, code: `COUNT-${Date.now()}`, name: 'Count test item' },
+    });
+    const stock = { siteId, itemVariantId: item.id };
+    const receipt = await fetch(`${baseUrl}/api/stock/movements`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...stock, type: 'RECEIPT', quantity: 5, reason: 'test stock' }),
+    });
+    assert.equal(receipt.status, 201);
+
+    const movementCount = await db.movement.count({ where: stock });
+    const matchingResponse = await fetch(`${baseUrl}/api/v1/inventory-counts`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...stock, countedQuantity: 5 }),
+    });
+    assert.equal(matchingResponse.status, 201);
+    const matchingCount = await matchingResponse.json();
+    assert.equal(matchingCount.status, 'APPROVED');
+    assert.equal(matchingCount.systemQuantity, 5);
+    assert.equal(await db.movement.count({ where: stock }), movementCount);
+
+    const pendingResponse = await fetch(`${baseUrl}/api/v1/inventory-counts`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...stock, countedQuantity: 3 }),
+    });
+    assert.equal(pendingResponse.status, 201);
+    const pendingCount = await pendingResponse.json();
+    assert.equal(pendingCount.status, 'PENDING');
+    assert.equal(pendingCount.systemQuantity, 5);
+    assert.equal(await db.movement.count({ where: stock }), movementCount);
+
+    const approvalResponse = await fetch(
+      `${baseUrl}/api/v1/inventory-counts/${pendingCount.id}/approve`,
+      { method: 'POST', headers: { authorization } },
+    );
+    assert.equal(approvalResponse.status, 200);
+    const approval = await approvalResponse.json();
+    assert.equal(approval.inventoryCount.status, 'APPROVED');
+    assert.equal(approval.movement.type, 'ADJUSTMENT');
+    assert.equal(approval.movement.quantity, -2);
+    assert.equal(approval.movement.reference, pendingCount.id);
+    assert.equal(approval.balance, 3);
+    assert.equal(await db.movement.count({ where: stock }), movementCount + 1);
+
+    const duplicateApproval = await fetch(
+      `${baseUrl}/api/v1/inventory-counts/${pendingCount.id}/approve`,
+      { method: 'POST', headers: { authorization } },
+    );
+    assert.equal(duplicateApproval.status, 409);
+    assert.equal(await db.movement.count({ where: stock }), movementCount + 1);
   });
 });

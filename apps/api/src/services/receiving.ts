@@ -15,6 +15,7 @@ import {
   OverReceiptError,
   ValidationError,
 } from '../errors.js';
+import { lockStock } from '../ledger.js';
 
 export interface CreatePurchaseOrderLineInput {
   itemVariantId: string;
@@ -320,6 +321,13 @@ export async function receiveAgainstPurchaseOrder(
           }
         );
       }
+    }
+
+    const itemVariantIds = [...new Set(
+      requestedLines.map(line => lockedById.get(line.purchaseOrderLineId)!.item_variant_id)
+    )].sort();
+    for (const itemVariantId of itemVariantIds) {
+      await lockStock(tx, { companyId, siteId: po.siteId, itemVariantId });
     }
 
     const receipt = await tx.receipt.create({

@@ -21,6 +21,11 @@ enum PurchaseOrderStatus {
   CANCELLED
 }
 
+enum InventoryCountStatus {
+  PENDING
+  APPROVED
+}
+
 model Company {
   id                 String              @id @default(uuid())
   name               String
@@ -33,6 +38,7 @@ model Company {
   purchaseOrderLines PurchaseOrderLine[]
   receipts           Receipt[]
   receiptLines       ReceiptLine[]
+  inventoryCounts    InventoryCount[]
 
   @@map("companies")
 }
@@ -52,6 +58,7 @@ model Site {
   movements      Movement[]
   purchaseOrders PurchaseOrder[]
   receipts       Receipt[]
+  inventoryCounts InventoryCount[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -107,6 +114,7 @@ model ItemVariant {
   movements          Movement[]
   purchaseOrderLines PurchaseOrderLine[]
   receiptLines       ReceiptLine[]
+  inventoryCounts    InventoryCount[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -222,6 +230,25 @@ model ReceiptLine {
   @@index([purchaseOrderLineId])
   @@index([itemVariantId])
   @@map("receipt_lines")
+}
+
+model InventoryCount {
+  id              String               @id @default(uuid())
+  companyId       String               @map("company_id")
+  siteId          String               @map("site_id")
+  itemVariantId   String               @map("item_variant_id")
+  countedQuantity Int                  @map("counted_quantity")
+  systemQuantity  Int                  @map("system_quantity")
+  status          InventoryCountStatus @default(PENDING)
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  company         Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site            Site                 @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  itemVariant     ItemVariant          @relation(fields: [itemVariantId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, siteId, status, createdAt])
+  @@index([itemVariantId, companyId])
+  @@map("inventory_counts")
 }
 
 model Employee {

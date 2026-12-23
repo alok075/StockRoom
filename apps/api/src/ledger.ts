@@ -42,6 +42,14 @@ async function total(db: Prisma.TransactionClient, where: StockKey & { companyId
   return result._sum.quantity ?? 0;
 }
 
+export async function lockStock(
+  tx: Prisma.TransactionClient,
+  key: StockKey & { companyId: string },
+) {
+  const lock = JSON.stringify([key.companyId, key.siteId, key.itemVariantId]);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+}
+
 export async function balance(db: Prisma.TransactionClient, actor: Actor, key: StockKey) {
   return total(db, await checkStock(db, actor, key, 'read'));
 }
@@ -62,8 +70,7 @@ export function record(db: PrismaClient, actor: Actor, input: Entry | { reverse:
     })) throw new LedgerError(404, 'Location not found');
 
     // Serialize writers per company/site/SKU. The next statement sees the last commit.
-    const lock = JSON.stringify([key.companyId, key.siteId, key.itemVariantId]);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+    await lockStock(tx, key);
     if (original && await tx.movement.findUnique({ where: { reversalOfId: original.id } })) {
       throw new LedgerError(409, 'Already reversed');
     }
