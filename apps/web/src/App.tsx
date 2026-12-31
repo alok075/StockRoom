@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { io } from 'socket.io-client';
 import { Warehouse } from './Warehouse';
 
 type Profile = {
@@ -35,7 +36,15 @@ type Stock = {
   productId: string;
   sites: { siteId: string; quantity: number }[];
 };
+type StockUpdatedEvent = {
+  companyId: string;
+  siteId: string;
+  itemVariantId: string;
+  balance?: number;
+  movementId?: string;
+};
 const key = 'stockroom.session';
+const socketUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 const message = (err: unknown) =>
   err instanceof Error ? err.message : 'Request failed';
 async function api<T>(path: string, body?: object): Promise<T> {
@@ -186,6 +195,15 @@ function Workspace({ exit }: { exit: () => void }) {
   const [version, refresh] = useState(0);
   const [offset, setOffset] = useState(0);
   const [ready, setReady] = useState(false);
+  const [live, setLive] = useState<'connecting' | 'live' | 'offline'>(
+    'connecting',
+  );
+  const skuRef = useRef(sku);
+  const tabRef = useRef(tab);
+  const offsetRef = useRef(offset);
+  skuRef.current = sku;
+  tabRef.current = tab;
+  offsetRef.current = offset;
   const can = (permission: string) => me?.permissions.includes(permission);
   const site = (id: string) => sites.find((s) => s.id === id)?.name || id;
   const item = (id: string) => items.find((i) => i.id === id)?.code || id;
@@ -237,6 +255,66 @@ function Workspace({ exit }: { exit: () => void }) {
       active = false;
     };
   }, [tab, sku, offset, version]);
+  useEffect(() => {
+    const token = sessionStorage.getItem(key);
+    if (!token) return;
+    let active = true;
+    const syncStock = (productId: string) => {
+      void api<Stock>('v1/stock?productId=' + encodeURIComponent(productId))
+        .then((result) => {
+          if (active && skuRef.current === productId) setStock(result);
+        })
+        .catch((err) => {
+          if (active) console.warn('[StockRoom socket] stock sync failed:', err);
+        });
+    };
+    const syncMoves = () => {
+      void api<Move[]>('stock/movements?limit=25&offset=0')
+        .then((rows) => {
+          if (active && tabRef.current === 'Movements' && offsetRef.current === 0)
+            setMoves(rows);
+        })
+        .catch((err) => {
+          if (active) console.warn('[StockRoom socket] movement sync failed:', err);
+        });
+    };
+    const socket = socketUrl
+      ? io(socketUrl, { auth: { token } })
+      : io({ auth: { token } });
+    setLive('connecting');
+    socket.on('connect', () => {
+      if (!active) return;
+      setLive('live');
+      if (tabRef.current === 'Inventory' && skuRef.current) {
+        syncStock(skuRef.current);
+      }
+    });
+    socket.on('disconnect', () => {
+      if (active) setLive('offline');
+    });
+    socket.on('connect_error', (err) => {
+      if (!active) return;
+      console.warn('[StockRoom socket] connection error:', err.message);
+      setLive('offline');
+    });
+    socket.on('realtime:ping', (payload) => {
+      console.info('[StockRoom socket] realtime:ping received:', payload);
+    });
+    socket.on('stock:updated', (event: StockUpdatedEvent) => {
+      if (!active) return;
+      console.info('[StockRoom socket] stock:updated received:', event);
+      if (skuRef.current === event.itemVariantId) {
+        syncStock(event.itemVariantId);
+      }
+      if (tabRef.current === 'Movements' && offsetRef.current === 0) {
+        syncMoves();
+      }
+    });
+    return () => {
+      active = false;
+      socket.disconnect();
+    };
+  }, []);
   async function run(task: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -374,17 +452,26 @@ function Workspace({ exit }: { exit: () => void }) {
       <section className="content">
         <div className="row">
           <h1>{tab}</h1>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setError('');
-              setNotice('');
-              setOrder(undefined);
-              refresh((v) => v + 1);
-            }}
-          >
-            ↻ Refresh
-          </button>
+          <div className="row">
+            <span className={`live-badge ${live}`} role="status" aria-live="polite">
+              {live === 'live'
+                ? 'Live'
+                : live === 'connecting'
+                  ? 'Connecting…'
+                  : 'Offline'}
+            </span>
+            <button
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                setNotice('');
+                setOrder(undefined);
+                refresh((v) => v + 1);
+              }}
+            >
+              ↻ Refresh
+            </button>
+          </div>
         </div>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}

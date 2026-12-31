@@ -13,11 +13,19 @@ import { ledgerRouter } from './ledgerRoutes.js';
 import { inventoryCountsRouter } from './routes/inventoryCounts.js';
 import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
 import { receiptsRouter } from './routes/receipts.js';
+import type { StockUpdateHandler } from './realtime.js';
+
+export interface CreateAppOptions {
+  onStockUpdated?: StockUpdateHandler;
+}
 
 /**
  * Builds the Express application with health, ledger, purchase order, and receipt routes.
  */
-export function createApp(db: PrismaClient = defaultPrisma) {
+export function createApp(
+  db: PrismaClient = defaultPrisma,
+  options: CreateAppOptions = {}
+) {
   const app = express();
 
   app.use(cors());
@@ -44,13 +52,13 @@ export function createApp(db: PrismaClient = defaultPrisma) {
   app.use('/api/stock', (req, res, next) => {
     if (req.method !== 'POST') return next();
     return permit('stock:write')(req, res, next);
-  }, ledgerRouter(db));
+  }, ledgerRouter(db, options.onStockUpdated));
   app.use('/api/v1/inventory-counts', (req, res, next) => {
     if (req.method !== 'POST') return next();
     return permit('stock:write')(req, res, next);
-  }, inventoryCountsRouter(db));
+  }, inventoryCountsRouter(db, options.onStockUpdated));
   app.use('/api/v1/purchase-orders', permit('receiving'), purchaseOrdersRouter(db));
-  app.use('/api/v1/receipts', permit('receiving'), receiptsRouter(db));
+  app.use('/api/v1/receipts', permit('receiving'), receiptsRouter(db, options.onStockUpdated));
 
   app.use(
     (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {

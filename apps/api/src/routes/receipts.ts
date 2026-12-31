@@ -4,8 +4,9 @@ import {
   receiveAgainstPurchaseOrder,
   type ReceivePurchaseOrderInput,
 } from '../services/receiving.js';
+import type { StockUpdateHandler } from '../realtime.js';
 
-export function receiptsRouter(db: PrismaClient) {
+export function receiptsRouter(db: PrismaClient, onStockUpdated?: StockUpdateHandler) {
   const router = Router();
 
   router.post(
@@ -21,6 +22,18 @@ export function receiptsRouter(db: PrismaClient) {
           },
           db
         );
+        if (onStockUpdated) {
+          const variantIds = new Set(
+            result.receipt.lines.map((line) => line.itemVariantId)
+          );
+          for (const itemVariantId of variantIds) {
+            onStockUpdated({
+              companyId: result.receipt.companyId,
+              siteId: result.receipt.siteId,
+              itemVariantId,
+            });
+          }
+        }
         res.status(201).json(result);
       } catch (err) {
         next(err);

@@ -296,6 +296,34 @@ small {
   background: #def5e9;
   color: #035c49;
 }
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+}
+.live-badge::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.live-badge.live {
+  background: #def5e9;
+  color: #035c49;
+}
+.live-badge.connecting {
+  background: #fff4d6;
+  color: #8a5a00;
+}
+.live-badge.offline {
+  background: #ffece7;
+  color: #95351b;
+}
 @media (max-width: 780px) {
   .login,
   .split {

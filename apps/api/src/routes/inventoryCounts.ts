@@ -6,6 +6,7 @@ import {
   createInventoryCount,
   listInventoryCounts,
 } from '../services/inventoryCounts.js';
+import type { StockUpdateHandler } from '../realtime.js';
 
 function countBody(req: Request) {
   const body = req.body;
@@ -17,7 +18,10 @@ function countBody(req: Request) {
   return body;
 }
 
-export function inventoryCountsRouter(db: PrismaClient) {
+export function inventoryCountsRouter(
+  db: PrismaClient,
+  onStockUpdated?: StockUpdateHandler
+) {
   const router = Router();
 
   router.get('/', async (_req, res, next) => {
@@ -46,7 +50,17 @@ export function inventoryCountsRouter(db: PrismaClient) {
   router.post('/:id/approve', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      res.json(await approveInventoryCount(id ?? '', res.locals.ledgerActor, db));
+      const result = await approveInventoryCount(id ?? '', res.locals.ledgerActor, db);
+      if (result.movement) {
+        onStockUpdated?.({
+          companyId: result.movement.companyId,
+          siteId: result.movement.siteId,
+          itemVariantId: result.movement.itemVariantId,
+          balance: result.balance,
+          movementId: result.movement.id,
+        });
+      }
+      res.json(result);
     } catch (err) {
       next(err);
     }
